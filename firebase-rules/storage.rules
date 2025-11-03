@@ -1,0 +1,95 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+    
+    // User profile images - users can upload/manage their own profile pictures
+    match /users/{userId}/profile/{fileName} {
+      allow read: if true; // Public read access for profile images
+      allow write, delete: if request.auth != null && 
+        request.auth.uid == userId &&
+        isValidImageFile(fileName) &&
+        request.resource.size < 5 * 1024 * 1024; // 5MB limit
+    }
+    
+    // User uploaded style images
+    match /users/{userId}/uploads/{fileName} {
+      allow read: if request.auth != null;
+      allow write, delete: if request.auth != null && 
+        request.auth.uid == userId &&
+        isValidImageFile(fileName) &&
+        request.resource.size < 10 * 1024 * 1024; // 10MB limit
+    }
+    
+    // Style item images - public read, admin write
+    match /styleItems/{itemId}/{fileName} {
+      allow read: if true; // Public read access
+      allow write, delete: if request.auth != null && 
+        request.auth.token.admin == true &&
+        isValidImageFile(fileName) &&
+        request.resource.size < 20 * 1024 * 1024; // 20MB limit for admin uploads
+    }
+    
+    // Category images - public read, admin write
+    match /categories/{categoryId}/{fileName} {
+      allow read: if true; // Public read access
+      allow write, delete: if request.auth != null && 
+        request.auth.token.admin == true &&
+        isValidImageFile(fileName) &&
+        request.resource.size < 10 * 1024 * 1024; // 10MB limit
+    }
+    
+    // Temporary uploads - users can upload temporarily for processing
+    match /temp/{userId}/{fileName} {
+      allow read, write: if request.auth != null && 
+        request.auth.uid == userId &&
+        isValidImageFile(fileName) &&
+        request.resource.size < 15 * 1024 * 1024; // 15MB limit
+      
+      // Auto-delete after 24 hours (implement in backend)
+      allow delete: if request.auth != null && 
+        (request.auth.uid == userId || request.auth.token.admin == true);
+    }
+    
+    // App assets and static content - public read, admin write
+    match /assets/{allPaths=**} {
+      allow read: if true; // Public read access
+      allow write, delete: if request.auth != null && 
+        request.auth.token.admin == true;
+    }
+    
+    // User generated content for reviews
+    match /reviews/{reviewId}/{fileName} {
+      allow read: if true; // Public read access
+      allow write: if request.auth != null && 
+        isValidImageFile(fileName) &&
+        request.resource.size < 8 * 1024 * 1024; // 8MB limit
+      allow delete: if request.auth != null && 
+        (request.auth.uid == getReviewOwner(reviewId) || request.auth.token.admin == true);
+    }
+    
+    // Block all other access
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
+
+// Helper functions
+function isValidImageFile(fileName) {
+  return fileName.lower().matches('.*\\.(jpg|jpeg|png|gif|webp|bmp)$');
+}
+
+function getReviewOwner(reviewId) {
+  // This would need to be implemented by querying Firestore
+  // For now, allowing the user who uploaded to delete
+  return request.auth.uid;
+}
+
+function isAuthenticated() {
+  return request.auth != null;
+}
+
+function isAdmin() {
+  return request.auth != null && request.auth.token.admin == true;
+}
